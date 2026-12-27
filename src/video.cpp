@@ -1,5 +1,6 @@
 // Videodekodierung (FFmpeg, D3D11VA auf der Grafikkarte) und Darstellung (Direct3D 11 + Direct2D).
 #include "app.h"
+#include "qrcodegen.hpp"
 #include <d2d1.h>
 #include <d3d11_1.h>
 #include <d3d10.h>
@@ -62,7 +63,7 @@ double g_decMs, g_decMax;
 uint64_t g_t0;
 
 std::mutex g_rectMutex;
-RECT g_optRect, g_updRect;
+RECT g_optRect, g_updRect, g_pairRect;
 
 double qpc() {
     static LARGE_INTEGER f = [] { LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x; }();
@@ -347,6 +348,40 @@ void drawPicture(float x, float y) {
     box(x + 28, y + 73, 16, 5, 2.5f, DARK);
 }
 
+// QR-Code zum Koppeln; der Code enthaelt den geheimen Schluessel dieses PCs
+void drawPairing(float W, float H) {
+    static std::string made;
+    static std::vector<std::vector<bool>> q;
+    std::string adr = austausch::address();
+    if (adr.empty()) { Txt("Der Dateiaustausch konnte nicht starten. Details stehen im Protokoll.", 17, 400, W - 64).draw(32, 90, TEXT); return; }
+    if (made != adr) {
+        qrcodegen::QrCode c = qrcodegen::QrCode::encodeText(adr.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+        q.assign(c.getSize(), std::vector<bool>(c.getSize()));
+        for (int y = 0; y < c.getSize(); y++) for (int x = 0; x < c.getSize(); x++) q[y][x] = c.getModule(x, y);
+        made = adr;
+    }
+    bool wide = W >= 720;
+    float k = GetDpiForWindow(g_wnd) / 96.0f, avail = wide ? std::min(H - 130, W * 0.42f) : std::min(W - 64, H - 300);
+    int n = (int)q.size();
+    float m = std::max(2.0f, std::floor(avail * k / (n + 8))) / k, size = m * (n + 8);   // ganze Pixel je Modul
+    float qx = std::round((wide ? W - size - 56 : (W - size) / 2) * k) / k, qy = std::round((wide ? (H - size) / 2 + 20 : 70) * k) / k;
+    g_rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+    g_br->SetColor(D2D1::ColorF(1, 1, 1));
+    g_rt->FillRectangle(D2D1::RectF(qx, qy, qx + size, qy + size), g_br);
+    g_br->SetColor(D2D1::ColorF(0, 0, 0));
+    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (q[y][x])
+        g_rt->FillRectangle(D2D1::RectF(qx + (x + 4) * m, qy + (y + 4) * m, qx + (x + 5) * m, qy + (y + 5) * m), g_br);
+    g_rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float tx = wide ? 64.0f : 32.0f, tw = wide ? qx - tx - 48 : W - 64;
+    Txt h("Dateien und Zwischenablage teilen", wide ? 28 : 21, 700, tw);
+    Txt t("Scanne den Code mit der iPhone-Kamera. Auf der Seite kannst du sofort senden und empfangen. Dort steht auch, wie du das Teilen-Menü einrichtest.", 16, 400, tw);
+    Txt w("Zeig den Code niemandem: Wer ihn hat, kann in deinem Netz auf die Zwischenablage des PCs zugreifen.", 13, 400, tw);
+    float y = wide ? std::max(80.0f, (H - h.h - t.h - w.h - 34) / 2) : qy + size + 16;
+    h.draw(tx, y, TEXT);
+    t.draw(tx, y += h.h + 14, TEXT);
+    w.draw(tx, y + t.h + 20, MUTED);
+}
+
 void drawIdle(const UiState &u, float W, float H) {
     g_rt->Clear(BG);
     bool wide = W >= 860 && H >= 380;
@@ -359,14 +394,22 @@ void drawIdle(const UiState &u, float W, float H) {
         t.draw(bx + 14, by + (34 - t.h) / 2, TEXT);
         std::lock_guard<std::mutex> l(g_rectMutex);
         g_optRect = px(bx, by, bw, 34);
-        g_updRect = {};
+        g_updRect = g_pairRect = {};
+        if (g_set.share && u.pin.empty()) {
+            Txt k(u.pairing ? "Zurück" : "iPhone koppeln", 14, 600, 240);
+            float kw = k.w + 28, kx = bx - kw - 10;
+            box(kx, by, kw, 34, 8, PANEL);
+            k.draw(kx + 14, by + (34 - k.h) / 2, TEXT);
+            g_pairRect = px(kx, by, kw, 34);
+        }
     }
     if (!u.updateReady.empty()) {
-        Txt t("Version " + u.updateReady + " ist bereit – jetzt neu starten", 14, 600, W - 180);
-        box(20, 18, t.w + 28, 34, 8, ACCENT);
-        t.draw(34, 18 + (34 - t.h) / 2, DARK);
+        Txt t("Version " + u.updateReady + " ist bereit – jetzt neu starten", 14, 600, W - 68);
+        float uy = W < 760 ? 60 : 18;
+        box(20, uy, t.w + 28, 34, 8, ACCENT);
+        t.draw(34, uy + (34 - t.h) / 2, DARK);
         std::lock_guard<std::mutex> l(g_rectMutex);
-        g_updRect = px(20, 18, t.w + 28, 34);
+        g_updRect = px(20, uy, t.w + 28, 34);
     }
     if (!u.pin.empty()) {
         Txt a("Code auf dem iPhone eingeben", 20, 600, W - 40, true), b(u.pin, 96, 700, W - 40, true);
@@ -375,6 +418,7 @@ void drawIdle(const UiState &u, float W, float H) {
         b.draw(20, y + a.h + 8, ACCENT);
         return;
     }
+    if (u.pairing && g_set.share) { drawPairing(W, H); return; }
     std::string head, sub;
     std::vector<std::string> steps;
     switch (u.phase) {
@@ -472,7 +516,7 @@ void render() {
     }
     if (showVideo) {
         std::lock_guard<std::mutex> l(g_rectMutex);
-        g_optRect = g_updRect = {};
+        g_optRect = g_updRect = g_pairRect = {};
     }
     HRESULT hr = g_swap->Present(1, 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
@@ -557,6 +601,7 @@ void stop() {
 void resized() { g_resize = true; redraw(); }
 void redraw() { if (g_wake) SetEvent(g_wake); }
 RECT optionsRect() { std::lock_guard<std::mutex> l(g_rectMutex); return g_optRect; }
+RECT pairRect() { std::lock_guard<std::mutex> l(g_rectMutex); return g_pairRect; }
 RECT updateRect() { std::lock_guard<std::mutex> l(g_rectMutex); return g_updRect; }
 
 bool openDecoder(bool hevc) {

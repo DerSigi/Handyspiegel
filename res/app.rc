@@ -3,6 +3,7 @@
 #pragma code_page(65001)
 IDI_APP ICON "app.ico"
 1 24 "app.manifest"
+IDR_PAGE RCDATA "seite.html"
 IDD_NAME DIALOGEX 0, 0, 230, 82
 STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
 CAPTION "Name \x00E4ndern"

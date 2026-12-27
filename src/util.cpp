@@ -88,6 +88,11 @@ void Settings::load() {
     flag("pin", requirePin);
     flag("auto_update", autoUpdate);
     flag("hardware_dekodierung", hwDecode);
+    flag("hintergrund", background);
+    flag("infobereich_hinweis", trayHint);
+    flag("austausch", share);
+    str("austausch_schluessel", shareKey);
+    if (kv.count("austausch_port")) sharePort = atoi(kv["austausch_port"].c_str());
     flag("firewall_gefragt", firewallAsked);
 
     bool dirty = false;
@@ -113,9 +118,11 @@ void Settings::save() const {
     FILE *f = _wfopen(tmp.c_str(), L"wb");
     if (!f) return;
     fprintf(f, "name=%s\nkennung=%s\nupdate_versucht=%s\nqualitaet=%d\nvordergrund=%d\nstumm=%d\n"
-               "infobereich=%d\npin=%d\nauto_update=%d\nhardware_dekodierung=%d\nfirewall_gefragt=%d\n",
+               "infobereich=%d\npin=%d\nauto_update=%d\nhardware_dekodierung=%d\nfirewall_gefragt=%d\n"
+               "hintergrund=%d\ninfobereich_hinweis=%d\naustausch=%d\naustausch_schluessel=%s\naustausch_port=%d\n",
             name.c_str(), mac.c_str(), updateTried.c_str(), quality, topmost, muted, tray,
-            requirePin, autoUpdate, hwDecode, firewallAsked);
+            requirePin, autoUpdate, hwDecode, firewallAsked,
+            background, trayHint, share, shareKey.c_str(), sharePort);
     fclose(f);
     MoveFileExW(tmp.c_str(), iniPath().c_str(), MOVEFILE_REPLACE_EXISTING);
 }

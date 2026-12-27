@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="de"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark"><title>{{NAME}}</title>
+<style>
+:root{--bg:#f3f4f7;--card:#fff;--text:#161a22;--muted:#5b6473;--line:#d9dde4;--accent:#c2501c;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#10131a;--card:#1b202a;--text:#edf1f6;--muted:#9aa4b4;--line:#343c4a;--accent:#ff9961;--on:#1a120d}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:17px/1.45 -apple-system,system-ui,"Segoe UI",sans-serif;
+padding:max(20px,env(safe-area-inset-top)) 16px 40px;max-width:560px;margin-inline:auto}
+h1{font-size:28px;margin:8px 0 2px;overflow-wrap:anywhere}h2{font-size:19px;margin:0 0 10px}p{margin:0 0 12px;color:var(--muted)}
+section{background:var(--card);border-radius:16px;padding:18px;margin-top:16px}
+button,.b{display:block;width:100%;min-height:48px;border:0;border-radius:12px;background:var(--accent);color:var(--on);font-family:inherit;font-size:17px;font-weight:600;line-height:1.2;
+padding:13px 16px;text-align:center;text-decoration:none;cursor:pointer}
+.z{background:transparent;color:var(--text);border:1px solid var(--line)}button+button,.b+.b,textarea+button,.b+button{margin-top:10px}
+button:disabled{opacity:.55}:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+textarea{width:100%;min-height:92px;border:1px solid var(--line);border-radius:12px;padding:12px;font:inherit;background:var(--bg);color:var(--text);margin-top:16px;resize:vertical}
+input[type=file]{position:absolute;opacity:0;pointer-events:none}
+details{border-top:1px solid var(--line);padding:4px 0}summary{font-weight:600;min-height:44px;display:flex;align-items:center;cursor:pointer}li button{margin-top:8px;overflow-wrap:anywhere}details p{margin:0 0 8px}ol{padding-left:22px;margin:0 0 14px}li{margin:0 0 8px}#s,#v{margin:12px 0 0;color:var(--text);overflow-wrap:anywhere}#s:empty,#v:empty{display:none}
+progress{width:100%;height:8px;margin-top:12px;accent-color:var(--accent)}[hidden]{display:none!important}
+</style></head><body>
+<h1>{{NAME}}</h1><p>Dateien und Zwischenablage mit deinem PC teilen</p>
+
+<section><h2>An den PC senden</h2>
+<input type="file" id="f" multiple><button id="fb">Fotos oder Dateien auswählen</button>
+<progress id="p" max="1" value="0" hidden aria-label="Fortschritt"></progress>
+<textarea id="t" placeholder="Text für die PC-Zwischenablage" aria-label="Text für die PC-Zwischenablage"></textarea>
+<button id="tb" class="z">Text senden</button><p id="s" role="status"></p></section>
+
+<section><h2>Vom PC holen</h2><p>Kopiere etwas auf dem PC mit Strg+C, auch Dateien oder Bilder.</p>
+<button id="h">Kopiertes vom PC holen</button><p id="v" role="status"></p><div id="e"></div></section>
+
+<section><h2>Direkt aus dem Teilen-Menü</h2>
+<p>Lege in der App „Kurzbefehle“ zwei Kurzbefehle an, dann brauchst du diese Seite nicht mehr.</p>
+<details><summary>„An PC“ anlegen</summary>
+<ol><li>Neuer Kurzbefehl, Aktion <b>Inhalte von URL abrufen</b> hinzufügen.</li>
+<li>Als URL diese Adresse einsetzen:<button id="a1">Adresse für „An PC“ kopieren</button></li>
+<li>Aktion aufklappen. Methode: <b>POST</b>. Anfragetext: <b>Datei</b>. Als Datei die Variable <b>Kurzbefehleingabe</b> wählen.</li>
+<li>Unten auf das <b>i</b> tippen und <b>Im Share-Sheet anzeigen</b> einschalten.</li>
+<li>Ganz oben bei „Wenn keine Eingabe vorhanden ist“: <b>Zwischenablage abrufen</b>.</li></ol>
+<p>Aus dem Teilen-Menü sendet er die gewählte Datei. Direkt gestartet, sendet er, was du auf dem iPhone kopiert hast. Mehrere Fotos auf einmal gehen am besten über diese Seite.</p></details>
+<details><summary>„Vom PC“ anlegen</summary>
+<ol><li>Neuer Kurzbefehl, Aktion <b>Inhalte von URL abrufen</b> hinzufügen.</li>
+<li>Als URL diese Adresse einsetzen:<button id="a2">Adresse für „Vom PC“ kopieren</button></li>
+<li>Aktion <b>In die Zwischenablage kopieren</b> anhängen.</li></ol>
+<p>Danach kannst du auf dem iPhone einfügen, was du auf dem PC kopiert hast.</p></details>
+<p style="margin:14px 0 0">Am schnellsten startest du sie über Einstellungen → Bedienungshilfen → Tippen → Auf Rückseite tippen.</p></section>
+<script>
+const B="{{BASIS}}",A="{{ADRESSE}}",$=i=>document.getElementById(i);
+function copy(t){const x=document.createElement("textarea");x.value=t;x.readOnly=true;x.style.cssText="position:fixed;top:0;opacity:0";document.body.append(x);
+ x.select();x.setSelectionRange(0,t.length);const ok=document.execCommand("copy");x.remove();return ok}
+function up(f,i,n){return new Promise((ok,no)=>{const x=new XMLHttpRequest;x.open("POST",B+"/datei");x.setRequestHeader("X-Name",encodeURIComponent(f.name));
+ x.upload.onprogress=e=>{if(e.lengthComputable)$("p").value=(i+e.loaded/e.total)/n};
+ x.onload=()=>x.status==200?ok(x.responseText):no(x.responseText);x.onerror=()=>no("Der PC ist nicht erreichbar.");x.send(f)})}
+$("fb").onclick=()=>$("f").click();
+$("f").onchange=async()=>{const l=[...$("f").files];if(!l.length)return;$("fb").disabled=true;$("p").hidden=false;$("p").value=0;let n=0;
+ try{for(const f of l){$("s").textContent=`Sende ${n+1} von ${l.length} …`;await up(f,n,l.length);n++}
+ $("s").textContent=n==1?"1 Datei ist auf dem PC.":n+" Dateien sind auf dem PC."}catch(e){$("s").textContent=(n?n+" gesendet, dann Fehler: ":"")+e}
+ $("fb").disabled=false;$("p").hidden=true;$("f").value=""};
+$("tb").onclick=async()=>{const t=$("t").value;if(!t){$("s").textContent="Gib zuerst einen Text ein.";return}
+ try{const r=await fetch(B+"/text",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({text:t})});
+ $("s").textContent=await r.text();if(r.ok)$("t").value=""}catch{$("s").textContent="Der PC ist nicht erreichbar."}};
+$("h").onclick=async()=>{$("e").replaceChildren();$("v").textContent="";try{const j=await(await fetch(B+"/holen")).json();$("v").textContent=j.hinweis;
+ if(j.text){const t=document.createElement("textarea"),b=document.createElement("button");t.value=j.text;t.readOnly=true;t.setAttribute("aria-label","Text vom PC");
+ b.textContent="Auf dem iPhone kopieren";b.onclick=()=>{b.textContent=copy(j.text)?"Kopiert":"Bitte den Text oben selbst markieren"};$("e").append(t,b);$("v").textContent=""}
+ for(const u of j.dateien||[]){const a=document.createElement("a");a.className="b z";a.href=u;a.textContent=decodeURIComponent(u.split("/").pop());a.style.marginTop="10px";$("e").append(a)}
+ }catch{$("v").textContent="Der PC ist nicht erreichbar."}};
+for(const[i,p]of[["a1","/senden"],["a2","/kopie"]])$(i).onclick=e=>{e.target.textContent=copy(A+p)?"Kopiert":A+p};
+</script></body></html>

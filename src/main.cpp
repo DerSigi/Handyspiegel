@@ -6,6 +6,7 @@
 #include <shellapi.h>
 #include <windowsx.h>
 #include <algorithm>
+#include <functional>
 
 HWND g_hwnd;
 std::mutex g_uiMutex;
@@ -20,6 +21,7 @@ static bool g_haveIdleRect;
 static int g_vw, g_vh;
 static Phase g_lastPhase = Phase::Starting;
 static uint64_t g_lastMouse;
+static std::wstring g_balloonFile;           // Ziel beim Klick auf die Meldung
 static POINT g_lastPos;
 
 UiState uiGet() { std::lock_guard<std::mutex> l(g_uiMutex); return g_ui; }
@@ -102,6 +104,25 @@ static void trayUpdate(bool remove = false) {
     wcsncpy(n.szTip, tip.c_str(), 127);
     Shell_NotifyIconW(g_trayAdded ? NIM_MODIFY : NIM_ADD, &n);
     g_trayAdded = true;
+}
+
+static void balloon(const std::string &title, const std::string &text, const std::wstring &file) {
+    NOTIFYICONDATAW n = {};
+    n.cbSize = sizeof n;
+    n.hWnd = g_hwnd;
+    n.uID = 1;
+    n.uFlags = NIF_INFO;
+    n.dwInfoFlags = NIIF_USER | NIIF_LARGE_ICON;
+    n.hBalloonIcon = LoadIconW(g_inst, MAKEINTRESOURCEW(IDI_APP));
+    wcsncpy(n.szInfoTitle, widen(title).c_str(), 63);
+    wcsncpy(n.szInfo, widen(text).c_str(), 255);
+    g_balloonFile = file;
+    Shell_NotifyIconW(NIM_MODIFY, &n);
+}
+static void openFolder(const std::wstring &select) {
+    if (select.empty() || GetFileAttributesW(select.c_str()) == INVALID_FILE_ATTRIBUTES)
+        ShellExecuteW(g_hwnd, L"open", austausch::folder().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+    else ShellExecuteW(g_hwnd, L"open", L"explorer.exe", (L"/select,\"" + select + L"\"").c_str(), nullptr, SW_SHOWNORMAL);
 }
 
 static void onState() {
@@ -210,6 +231,13 @@ static void menu(POINT p, bool tray) {
     sep(q);
     add(q, IDM_HW, L"Grafikkarte zum Dekodieren nutzen", g_set.hwDecode);
     AppendMenuW(m, MF_POPUP, (UINT_PTR)q, L"Bildqualität");
+    HMENU x = CreatePopupMenu();
+    add(x, IDM_PAIR, L"iPhone koppeln …", false, !g_set.share);
+    add(x, IDM_FOLDER, L"Empfangene Dateien öffnen");
+    sep(x);
+    add(x, IDM_SHARE, L"Eingeschaltet", g_set.share);
+    add(x, IDM_NEWKEY, L"Alle Kopplungen aufheben", false, !g_set.share);
+    AppendMenuW(m, MF_POPUP, (UINT_PTR)x, L"Dateien und Zwischenablage");
     add(s, IDM_NAME, L"Name ändern …");
     add(s, IDM_PIN, L"Neue Geräte nur mit Code", g_set.requirePin);
     add(s, IDM_FORGET, L"Gekoppelte Geräte vergessen", false, !g_set.requirePin);
@@ -258,6 +286,19 @@ static void command(int id) {
         }
         break;
     case IDM_HW: g_set.hwDecode = !g_set.hwDecode; g_set.save(); toast("Gilt ab der nächsten Verbindung"); break;
+    case IDM_PAIR:
+        if (id == IDM_PAIR && uiGet().phase == Phase::Mirroring) { toast("Beende zuerst die Spiegelung, dann erscheint der Code hier", 4000); showWindow(); break; }
+        uiChange([](UiState &u) { u.pairing = !u.pairing; });
+        showWindow();
+        break;
+    case IDM_FOLDER: openFolder(L""); break;
+    case IDM_SHARE:
+        g_set.share = !g_set.share;
+        g_set.save();
+        uiChange([](UiState &u) { u.pairing = false; });
+        toast(g_set.share ? "Dateien und Zwischenablage eingeschaltet" : "Dateien und Zwischenablage ausgeschaltet", 3000);
+        break;
+    case IDM_NEWKEY: austausch::newKey(); toast("Kopplungen aufgehoben. Koppel dein iPhone neu.", 4000); break;
     case IDM_NAME: DialogBoxW(g_inst, MAKEINTRESOURCEW(IDD_NAME), g_hwnd, nameDlg); break;
     case IDM_PIN:
         g_set.requirePin = !g_set.requirePin;
@@ -284,9 +325,19 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (uiGet().phase == Phase::Mirroring) { onState(); fitToVideo((int)w, (int)l); }
         return 0;
     case WM_APP_SHOW: showWindow(); return 0;
+    case WM_APP_RUN: (*(std::function<void()> *)l)(); return 0;
+    case WM_APP_RECEIVED: SetTimer(h, 2, 1500, nullptr); return 0;   // mehrere Dateien zu einer Meldung buendeln
+    case WM_DROPFILES: {
+        int n = g_set.share ? austausch::offer((HDROP)w) : 0;
+        DragFinish((HDROP)w);
+        if (n) toast((n == 1 ? std::string("1 Datei liegt") : std::to_string(n) + " Dateien liegen") + " bereit. Starte auf dem iPhone „Vom PC“.", 6000);
+        else toast(g_set.share ? "Ordner lassen sich nicht übertragen, nur Dateien" : "Dateien und Zwischenablage sind ausgeschaltet", 4000);
+        return 0;
+    }
     case WM_APP_RESTART: restartApp(); return 0;
     case WM_APP_TRAY:
         if (l == WM_LBUTTONUP) showWindow();
+        if (l == NIN_BALLOONUSERCLICK && !g_balloonFile.empty()) openFolder(g_balloonFile);
         if (l == WM_RBUTTONUP) { POINT p; GetCursorPos(&p); menu(p, true); }
         return 0;
     case WM_SIZE: {
@@ -329,8 +380,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(h, &p);
-            RECT a = video::optionsRect(), b = video::updateRect();
-            SetCursor(LoadCursorW(nullptr, PtInRect(&a, p) || PtInRect(&b, p) ? IDC_HAND : IDC_ARROW));
+            RECT a = video::optionsRect(), b = video::updateRect(), c = video::pairRect();
+            SetCursor(LoadCursorW(nullptr, PtInRect(&a, p) || PtInRect(&b, p) || PtInRect(&c, p) ? IDC_HAND : IDC_ARROW));
             return TRUE;
         }
         break;
@@ -344,6 +395,14 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     }
     case WM_TIMER:
+        if (w == 2) {
+            KillTimer(h, 2);
+            std::wstring f;
+            std::string t = austausch::summary(f);
+            if (uiGet().phase == Phase::Mirroring) toast(f.empty() ? "Text vom iPhone kopiert" : "Datei vom iPhone empfangen", 3000);
+            if (!t.empty()) balloon("Vom iPhone", t, f);
+            return 0;
+        }
         if (g_fullscreen && !g_cursorHidden && nowMs() - g_lastMouse > 2500 && GetForegroundWindow() == h) { ShowCursor(FALSE); g_cursorHidden = true; }
         return 0;
     case WM_LBUTTONDOWN: {
@@ -351,6 +410,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         RECT a = video::optionsRect(), b = video::updateRect();
         if (PtInRect(&a, p)) { POINT q = {a.left, a.bottom + dpi(4)}; ClientToScreen(h, &q); menu(q, false); }
         else if (PtInRect(&b, p)) restartApp();
+        else if (RECT c = video::pairRect(); PtInRect(&c, p)) command(IDM_PAIR);
         else if (g_vw && !g_fullscreen) {     // Bild als Griff zum Verschieben; Doppelklick selbst erkennen
             static uint64_t last;
             uint64_t n = nowMs();
@@ -381,6 +441,12 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         if (g_set.tray && !g_reallyQuit && w != 1) {
             airplay::disconnect();
             ShowWindow(h, SW_HIDE);
+            uiChange([](UiState &u) { u.pairing = false; });
+            if (!g_set.trayHint) {
+                g_set.trayHint = true;
+                g_set.save();
+                balloon("Handyspiegel läuft weiter", "Dein iPhone findet den PC jederzeit. Beenden: Rechtsklick auf das Symbol neben der Uhr.", L"");
+            }
             return 0;
         }
         DestroyWindow(h);
@@ -443,9 +509,19 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     if (g_set.topmost) setTopmost(true);
     trayUpdate();
     video::start(g_hwnd);
+    DragAcceptFiles(g_hwnd, TRUE);
+    if (!g_test) {
+        if (!g_set.background) {              // Dauerbetrieb einmalig einschalten, danach gilt die Wahl im Menue
+            g_set.background = g_set.tray = true;
+            g_set.save();
+            setAutostart(true);
+        } else if (autostartEnabled()) setAutostart(true);   // Pfad nach Umzug der .exe nachziehen
+        RegisterApplicationRestart(L"--tray", RESTART_NO_PATCH | RESTART_NO_REBOOT);   // nach Absturz neu starten
+    }
     bool hidden = has(L"--tray");
     if (!hidden) { ShowWindow(g_hwnd, SW_SHOW); UpdateWindow(g_hwnd); askFirewall(false); }
     airplay::start();
+    austausch::start();
     if (!g_test) update::start();
     SetTimer(g_hwnd, 1, 500, nullptr);
 
@@ -455,6 +531,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
         DispatchMessageW(&msg);
     }
     g_hwnd = nullptr;
+    austausch::stop();
     airplay::stop();
     audio::shutdown();
     video::stop();

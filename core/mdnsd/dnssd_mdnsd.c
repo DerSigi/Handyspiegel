@@ -73,6 +73,9 @@ static void dnssd_make_host_name(char *dst, size_t dst_len)
     snprintf(dst, dst_len, "%s-spiegel.local", host);
 }
 
+/* Handyspiegel: Hostname fuer den Datei-/Zwischenablage-Server */
+void dnssd_host_name(char *dst, size_t dst_len) { dnssd_make_host_name(dst, dst_len); }
+
 static int dnssd_prepare_names(dnssd_private_t *dnssd, dnssd_t *dnssd_public)
 {
     char hwaddr[2 * MAX_HWADDR_LEN + 1];

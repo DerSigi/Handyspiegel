@@ -5,6 +5,7 @@
 #endif
 #include <winsock2.h>
 #include <windows.h>
+#include <shellapi.h>
 #include <atomic>
 #include <cstdint>
 #include <mutex>
@@ -33,7 +34,12 @@ struct Settings {
     int quality = 0;                          // 0 = 1080p, 1 = 1440p, 2 = 4K
     bool topmost = false;
     bool muted = false;
-    bool tray = false;                        // Schliessen = in den Infobereich
+    bool tray = true;                         // Schliessen = in den Infobereich
+    bool background = false;                  // Dauerbetrieb wurde schon eingerichtet
+    bool trayHint = false;                    // Hinweis "laeuft weiter" schon gezeigt
+    bool share = true;                        // Dateien und Zwischenablage
+    std::string shareKey;                     // geheimer Teil der Adresse
+    int sharePort = 0;
     bool requirePin = false;
     bool autoUpdate = true;
     bool hwDecode = true;
@@ -55,6 +61,7 @@ struct UiState {
     std::string error;
     std::string updateReady;                  // Version, die nach Neustart aktiv ist
     bool paused = false;
+    bool pairing = false;                     // QR-Code zum Koppeln zeigen
     std::string toast;
     uint64_t toastUntil = 0;
 };
@@ -75,6 +82,8 @@ enum {
     WM_APP_TRAY,
     WM_APP_SHOW,
     WM_APP_RESTART,
+    WM_APP_RUN,                               // lParam = std::function<void()>*, synchron
+    WM_APP_RECEIVED,
 };
 extern HWND g_hwnd;
 
@@ -89,6 +98,7 @@ void push(const uint8_t *data, int len);
 void closeStream();
 RECT optionsRect();                           // Trefferflaeche des Optionen-Knopfs (Pixel)
 RECT updateRect();
+RECT pairRect();
 }
 
 // ---- Audio (audio.cpp) ----
@@ -109,6 +119,17 @@ void stop();
 void restart();                               // nach geaenderten Einstellungen
 void disconnect();
 void forgetDevices();
+}
+
+// ---- Dateien und Zwischenablage (austausch.cpp) ----
+namespace austausch {
+void start();
+void stop();
+std::string address();
+std::wstring folder();
+void newKey();
+int offer(HDROP drop);                        // Dateien fuers iPhone bereitlegen
+std::string summary(std::wstring &select);    // Text fuer die Empfangsmeldung
 }
 
 // ---- Firewall / Update ----

@@ -18,3 +18,9 @@
 #define IDM_UPDATE 128
 #define IDM_QUIT 129
 #define IDM_HW 130
+#define IDM_PAIR 131
+#define IDM_FOLDER 132
+#define IDM_SHARE 133
+#define IDM_NEWKEY 134
+#define IDR_PAGE 200
+

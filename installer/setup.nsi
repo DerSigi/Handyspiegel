@@ -1,3 +1,4 @@
+Target amd64-unicode
 Unicode true
 !include MUI2.nsh
 Name "Handyspiegel"

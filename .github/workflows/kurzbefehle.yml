@@ -1,0 +1,25 @@
+name: Kurzbefehle signieren
+on:
+  push:
+    paths: ["kurzbefehle/erzeugen.py", ".github/workflows/kurzbefehle.yml"]
+    branches: ["**"]
+permissions:
+  contents: read
+jobs:
+  signieren:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: |
+          sw_vers; mkdir aus; python3 kurzbefehle/erzeugen.py aus; cd aus; r=0
+          for n in "An PC" "Vom PC"; do
+            plutil -lint "$n.unsigniert.shortcut"
+            shortcuts sign --mode anyone --input "$n.unsigniert.shortcut" --output "$n.shortcut" || r=1
+          done
+          ls -la; exit $r
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: kurzbefehle
+          path: aus/

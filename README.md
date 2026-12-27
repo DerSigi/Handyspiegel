@@ -41,7 +41,7 @@ Ubuntu 24.04 mit `mingw-w64 nsis nasm ninja-build cmake autoconf automake libtoo
 ./build.sh deps
 ```
 
-Neue Version: `VERSION` ändern, committen, Tag `vX.Y.Z` pushen. Der Workflow baut und veröffentlicht, laufende Installationen aktualisieren sich.
+Neue Version: `VERSION` ändern, committen, dann auf GitHub ein Release mit Tag `vX.Y.Z` anlegen (oder den Tag pushen). Der Workflow baut beide .exe-Dateien und hängt sie an, laufende Installationen aktualisieren sich.
 
 `tests/fake_iphone.py` simuliert ein iPhone mit vollständigem Handshake und verschlüsseltem Strom.
 

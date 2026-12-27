@@ -1,6 +1,7 @@
-name: Release
+name: Bauen
 on:
   push:
+    branches: [main]
     tags: ["v*"]
 permissions:
   contents: write
@@ -10,6 +11,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Version prüfen
+        if: startsWith(github.ref, 'refs/tags/')
         run: test "v$(tr -d '[:space:]' < VERSION)" = "$GITHUB_REF_NAME"
       - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis nasm ninja-build autoconf automake libtool pkg-config
       - uses: actions/cache@v4
@@ -20,7 +22,14 @@ jobs:
       - if: steps.deps.outputs.cache-hit != 'true'
         run: ./deps.sh "$PWD/deps"
       - run: ./build.sh deps
-      - name: Release anlegen
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Handyspiegel
+          path: dist/*.exe
+      - name: Release füllen
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/Handyspiegel.exe dist/Handyspiegel-Setup.exe --title "Handyspiegel ${GITHUB_REF_NAME#v}" --generate-notes
+        run: |
+          gh release view "$GITHUB_REF_NAME" >/dev/null 2>&1 || gh release create "$GITHUB_REF_NAME" --title "Handyspiegel ${GITHUB_REF_NAME#v}" --generate-notes
+          gh release upload "$GITHUB_REF_NAME" dist/Handyspiegel.exe dist/Handyspiegel-Setup.exe --clobber

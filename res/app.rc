@@ -1,0 +1,39 @@
+#include <windows.h>
+#include "../src/resource.h"
+#pragma code_page(65001)
+IDI_APP ICON "app.ico"
+1 24 "app.manifest"
+IDD_NAME DIALOGEX 0, 0, 230, 82
+STYLE DS_MODALFRAME | DS_CENTER | DS_SHELLFONT | WS_POPUP | WS_CAPTION | WS_SYSMENU
+CAPTION "Name \x00E4ndern"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "So erscheint der PC auf deinem iPhone:", -1, 10, 10, 210, 10
+    EDITTEXT IDC_NAME, 10, 25, 210, 14, ES_AUTOHSCROLL
+    DEFPUSHBUTTON "Speichern", IDOK, 112, 58, 52, 15
+    PUSHBUTTON "Abbrechen", IDCANCEL, 168, 58, 52, 15
+END
+VS_VERSION_INFO VERSIONINFO
+FILEVERSION VER_COMMA
+PRODUCTVERSION VER_COMMA
+FILETYPE VFT_APP
+BEGIN
+  BLOCK "StringFileInfo"
+  BEGIN
+    BLOCK "040704B0"
+    BEGIN
+      VALUE "CompanyName", "Kai Kleber"
+      VALUE "FileDescription", "Handyspiegel"
+      VALUE "FileVersion", VER_STR
+      VALUE "InternalName", "Handyspiegel"
+      VALUE "LegalCopyright", "GPL-3.0, AirPlay-Kern aus UxPlay"
+      VALUE "OriginalFilename", "Handyspiegel.exe"
+      VALUE "ProductName", "Handyspiegel"
+      VALUE "ProductVersion", VER_STR
+    END
+  END
+  BLOCK "VarFileInfo"
+  BEGIN
+    VALUE "Translation", 0x407, 1200
+  END
+END

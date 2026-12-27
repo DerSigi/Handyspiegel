@@ -1,0 +1,26 @@
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Version prüfen
+        run: test "v$(tr -d '[:space:]' < VERSION)" = "$GITHUB_REF_NAME"
+      - run: sudo apt-get update && sudo apt-get install -y mingw-w64 nsis nasm ninja-build autoconf automake libtool pkg-config
+      - uses: actions/cache@v4
+        id: deps
+        with:
+          path: deps
+          key: deps-${{ hashFiles('deps.sh') }}
+      - if: steps.deps.outputs.cache-hit != 'true'
+        run: ./deps.sh "$PWD/deps"
+      - run: ./build.sh deps
+      - name: Release anlegen
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/Handyspiegel.exe dist/Handyspiegel-Setup.exe --title "Handyspiegel ${GITHUB_REF_NAME#v}" --generate-notes

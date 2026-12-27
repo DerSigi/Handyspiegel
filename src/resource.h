@@ -22,5 +22,13 @@
 #define IDM_FOLDER 132
 #define IDM_SHARE 133
 #define IDM_NEWKEY 134
+#define IDM_ANDROID 135
+#define IDM_OPTIONS 136
+#define IDM_RESTART 137
+#define IDM_DEVICE 500
 #define IDR_PAGE 200
+#define IDR_ADB 210
+#define IDR_ADB_API 211
+#define IDR_ADB_USB 212
+#define IDR_ANDROID 213
 

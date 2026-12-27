@@ -18,14 +18,16 @@ extern "C" {
 #endif
 
 namespace {
-const int RATE = 44100;
+const int MAXRATE = 48000;
+std::atomic<int> g_rate{44100};
+std::atomic<bool> g_full{false};               // Android regelt die Lautstaerke selbst
 AVCodecContext *g_dec;
 AVFrame *g_frame;
 AVPacket *g_pkt;
 std::mutex g_decMutex, g_ringMutex;
-std::vector<float> g_ring(RATE * 2 * 4);      // 4 s Stereo
+std::vector<float> g_ring(MAXRATE * 2 * 4);      // 4 s Stereo
 size_t g_read, g_fill;                        // in Stereo-Frames
-size_t g_target = RATE * 70 / 1000;
+size_t g_target = 3087;
 bool g_priming = true;
 double g_frac;
 std::atomic<float> g_db{-8.0f};
@@ -50,7 +52,8 @@ void ringPush(const float *s, int n) {
 void ringPull(float *out, int n) {
     static float gain = 0;
     static double avg = 0;
-    float db = g_db;
+    const int RATE = g_rate;
+    float db = g_full ? 0.0f : g_db.load();
     float want = g_set.muted || db <= -29.9f ? 0.0f : powf(10.0f, db / 20.0f);
     std::lock_guard<std::mutex> l(g_ringMutex);
     if (g_priming) {
@@ -118,10 +121,11 @@ bool playOnce(IMMDeviceEnumerator *en) {
     WAVEFORMATEX f = {};
     f.wFormatTag = WAVE_FORMAT_IEEE_FLOAT;
     f.nChannels = 2;
-    f.nSamplesPerSec = RATE;
+    const int rate = g_rate;
+    f.nSamplesPerSec = rate;
     f.wBitsPerSample = 32;
     f.nBlockAlign = 8;
-    f.nAvgBytesPerSec = RATE * 8;
+    f.nAvgBytesPerSec = rate * 8;
     HRESULT hr = client->Initialize(AUDCLNT_SHAREMODE_SHARED,
         AUDCLNT_STREAMFLAGS_EVENTCALLBACK | AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
         300000, 0, &f, nullptr);
@@ -133,7 +137,7 @@ bool playOnce(IMMDeviceEnumerator *en) {
     bool ok = SUCCEEDED(client->GetService(__uuidof(IAudioRenderClient), (void **)&render)) && SUCCEEDED(client->Start());
     if (ok) logf("Audioausgabe läuft, Puffer %u Samples", size);
     uint64_t check = nowMs();
-    while (ok && g_run && !g_exit) {
+    while (ok && g_run && !g_exit && rate == g_rate) {
         WaitForSingleObject(ev, 200);
         UINT32 pad = 0;
         if (FAILED(client->GetCurrentPadding(&pad))) break;
@@ -170,10 +174,12 @@ void threadMain() {
     CoUninitialize();
 }
 
+bool g_pcm;
 void closeDecoder() {
-    if (!g_dec) return;
+    if (!g_dec && !g_pcm) return;
+    g_pcm = false;
     logf("Ton beendet: %u Pakete, %u Dekodierfehler, %u Unterläufe, %u Stauabbauten, Puffer im Mittel %.0f ms",
-         g_packets, g_errors, g_underruns, g_drops, g_fillN ? g_fillSum / g_fillN * 1000 / RATE : 0);
+         g_packets, g_errors, g_underruns, g_drops, g_fillN ? g_fillSum / g_fillN * 1000 / g_rate : 0);
     avcodec_free_context(&g_dec);
     av_frame_free(&g_frame);
     av_packet_free(&g_pkt);
@@ -181,9 +187,23 @@ void closeDecoder() {
 }  // namespace
 
 namespace audio {
+static void begin(int rate, int bufferMs) {
+    {
+        std::lock_guard<std::mutex> r(g_ringMutex);
+        g_rate = rate;
+        g_target = (size_t)rate * bufferMs / 1000;
+        g_fill = 0;
+        g_priming = true;
+    }
+    if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
+    g_run = true;
+    if (!g_thread.joinable()) g_thread = std::thread(threadMain);
+    SetEvent(g_wake);
+}
 void open(int ct) {
     std::lock_guard<std::mutex> l(g_decMutex);
     closeDecoder();
+    const int RATE = 44100;
     static const uint8_t ELD[] = {0xf8, 0xe8, 0x50, 0x00}, LC[] = {0x12, 0x10};
     static const uint8_t ALAC[] = {0, 0, 0, 0x24, 'a', 'l', 'a', 'c', 0, 0, 0, 0, 0, 0, 1, 0x60, 0, 0x10, 0x28, 0x0a,
                                    0x0e, 0x02, 0, 0xff, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xac, 0x44};
@@ -200,18 +220,27 @@ void open(int ct) {
     g_pkt = av_packet_alloc();
     g_packets = g_errors = g_underruns = g_drops = g_fillN = 0;
     g_fillSum = 0;
+    g_full = false;
     if (avcodec_open2(g_dec, c, nullptr) < 0) { logf("Audiodecoder für Typ %d startet nicht", ct); closeDecoder(); return; }
-    {
-        // Spiegeln: kurzer Puffer fuer wenig Verzoegerung; reine Musik: grosszuegig.
-        std::lock_guard<std::mutex> r(g_ringMutex);
-        g_target = ct == 8 ? RATE * 70 / 1000 : RATE * 400 / 1000;
-        g_fill = 0;
-        g_priming = true;
-    }
-    if (!g_wake) g_wake = CreateEventW(nullptr, FALSE, FALSE, nullptr);
-    g_run = true;
-    if (!g_thread.joinable()) g_thread = std::thread(threadMain);
-    SetEvent(g_wake);
+    begin(RATE, ct == 8 ? 70 : 400);          // Spiegeln: wenig Verzoegerung; reine Musik: grosszuegig
+}
+void openPcm(int rate) {
+    std::lock_guard<std::mutex> l(g_decMutex);
+    closeDecoder();
+    g_pcm = true;
+    g_packets = g_errors = g_underruns = g_drops = g_fillN = 0;
+    g_fillSum = 0;
+    g_full = true;
+    begin(rate, 80);
+}
+void pushPcm(const int16_t *s, int n) {
+    std::lock_guard<std::mutex> l(g_decMutex);
+    if (!g_pcm) return;
+    g_packets++;
+    static thread_local std::vector<float> out;
+    out.resize((size_t)n * 2);
+    for (int i = 0; i < n * 2; i++) out[i] = s[i] / 32768.0f;
+    ringPush(out.data(), n);
 }
 void push(const uint8_t *data, int len) {
     std::lock_guard<std::mutex> l(g_decMutex);

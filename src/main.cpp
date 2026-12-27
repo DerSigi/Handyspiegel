@@ -127,6 +127,7 @@ static void openFolder(const std::wstring &select) {
 
 static void onState() {
     UiState u = uiGet();
+    if (u.panel != Panel::Android) android::panel(false);
     if (u.phase != g_lastPhase) {
         Phase old = g_lastPhase;
         g_lastPhase = u.phase;
@@ -221,6 +222,7 @@ static void menu(POINT p, bool tray) {
     auto sep = [](HMENU h) { AppendMenuW(h, MF_SEPARATOR, 0, nullptr); };
     if (tray) { add(m, IDM_SHOW, L"Fenster öffnen"); sep(m); }
     if (active) { add(m, IDM_DISCONNECT, L"Verbindung trennen"); sep(m); }
+    add(m, IDM_ANDROID, L"Android-Handy spiegeln …");
     if (!tray) add(m, IDM_FULL, L"Vollbild\tF11", g_fullscreen);
     add(m, IDM_TOP, L"Immer im Vordergrund\tStrg+T", g_set.topmost);
     add(m, IDM_MUTE, L"Ton aus\tM", g_set.muted);
@@ -232,7 +234,7 @@ static void menu(POINT p, bool tray) {
     add(q, IDM_HW, L"Grafikkarte zum Dekodieren nutzen", g_set.hwDecode);
     AppendMenuW(m, MF_POPUP, (UINT_PTR)q, L"Bildqualität");
     HMENU x = CreatePopupMenu();
-    add(x, IDM_PAIR, L"iPhone koppeln …", false, !g_set.share);
+    add(x, IDM_PAIR, L"Handy koppeln …", false, !g_set.share);
     add(x, IDM_FOLDER, L"Empfangene Dateien öffnen");
     sep(x);
     add(x, IDM_SHARE, L"Eingeschaltet", g_set.share);
@@ -260,10 +262,25 @@ static void menu(POINT p, bool tray) {
     DestroyMenu(m);
 }
 
+static void showPanel(Panel p) {
+    uiChange([&](UiState &u) { u.panel = p; });
+    android::panel(p == Panel::Android);
+}
+
 static void command(int id) {
+    if (id >= IDM_DEVICE && id < IDM_DEVICE + 16) {
+        UiState u = uiGet();
+        if (id - IDM_DEVICE < (int)u.android.size()) android::mirror(u.android[id - IDM_DEVICE]);
+        return;
+    }
     switch (id) {
+    case IDM_ANDROID:
+        if (uiGet().phase == Phase::Mirroring) { toast("Beende zuerst die laufende Spiegelung", 4000); showWindow(); break; }
+        showPanel(uiGet().panel == Panel::Android ? Panel::None : Panel::Android);
+        showWindow();
+        break;
     case IDM_SHOW: showWindow(); break;
-    case IDM_DISCONNECT: airplay::disconnect(); break;
+    case IDM_DISCONNECT: if (android::active()) android::disconnect(); else airplay::disconnect(); break;
     case IDM_FULL: setFullscreen(!g_fullscreen); break;
     case IDM_TOP:
         g_set.topmost = !g_set.topmost;
@@ -281,24 +298,25 @@ static void command(int id) {
             g_set.quality = id - IDM_Q0;
             g_set.save();
             bool live = uiGet().phase == Phase::Mirroring;
+            android::disconnect();
             airplay::restart();
-            toast(live ? "Qualität geändert – bitte am iPhone neu verbinden" : "Qualität geändert", 4000);
+            toast(live ? "Qualität geändert – bitte neu verbinden" : "Qualität geändert", 4000);
         }
         break;
     case IDM_HW: g_set.hwDecode = !g_set.hwDecode; g_set.save(); toast("Gilt ab der nächsten Verbindung"); break;
     case IDM_PAIR:
-        if (id == IDM_PAIR && uiGet().phase == Phase::Mirroring) { toast("Beende zuerst die Spiegelung, dann erscheint der Code hier", 4000); showWindow(); break; }
-        uiChange([](UiState &u) { u.pairing = !u.pairing; });
+        if (id == IDM_PAIR && uiGet().phase == Phase::Mirroring) { toast("Beende zuerst die laufende Spiegelung", 4000); showWindow(); break; }
+        showPanel(uiGet().panel == Panel::Share ? Panel::None : Panel::Share);
         showWindow();
         break;
     case IDM_FOLDER: openFolder(L""); break;
     case IDM_SHARE:
         g_set.share = !g_set.share;
         g_set.save();
-        uiChange([](UiState &u) { u.pairing = false; });
+        showPanel(Panel::None);
         toast(g_set.share ? "Dateien und Zwischenablage eingeschaltet" : "Dateien und Zwischenablage ausgeschaltet", 3000);
         break;
-    case IDM_NEWKEY: austausch::newKey(); toast("Kopplungen aufgehoben. Koppel dein iPhone neu.", 4000); break;
+    case IDM_NEWKEY: austausch::newKey(); toast("Kopplungen aufgehoben. Koppel dein Handy neu.", 4000); break;
     case IDM_NAME: DialogBoxW(g_inst, MAKEINTRESOURCEW(IDD_NAME), g_hwnd, nameDlg); break;
     case IDM_PIN:
         g_set.requirePin = !g_set.requirePin;
@@ -380,8 +398,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
             POINT p;
             GetCursorPos(&p);
             ScreenToClient(h, &p);
-            RECT a = video::optionsRect(), b = video::updateRect(), c = video::pairRect();
-            SetCursor(LoadCursorW(nullptr, PtInRect(&a, p) || PtInRect(&b, p) || PtInRect(&c, p) ? IDC_HAND : IDC_ARROW));
+            SetCursor(LoadCursorW(nullptr, video::hit(p) ? IDC_HAND : IDC_ARROW));
             return TRUE;
         }
         break;
@@ -407,10 +424,11 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
         return 0;
     case WM_LBUTTONDOWN: {
         POINT p = {GET_X_LPARAM(l), GET_Y_LPARAM(l)};
-        RECT a = video::optionsRect(), b = video::updateRect();
-        if (PtInRect(&a, p)) { POINT q = {a.left, a.bottom + dpi(4)}; ClientToScreen(h, &q); menu(q, false); }
-        else if (PtInRect(&b, p)) restartApp();
-        else if (RECT c = video::pairRect(); PtInRect(&c, p)) command(IDM_PAIR);
+        RECT a;
+        int id = video::hit(p, &a);
+        if (id == IDM_OPTIONS) { POINT q = {a.left, a.bottom + dpi(4)}; ClientToScreen(h, &q); menu(q, false); }
+        else if (id == IDM_RESTART) restartApp();
+        else if (id) command(id);
         else if (g_vw && !g_fullscreen) {     // Bild als Griff zum Verschieben; Doppelklick selbst erkennen
             static uint64_t last;
             uint64_t n = nowMs();
@@ -440,8 +458,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l) {
     case WM_CLOSE:
         if (g_set.tray && !g_reallyQuit && w != 1) {
             airplay::disconnect();
+            android::disconnect();
             ShowWindow(h, SW_HIDE);
-            uiChange([](UiState &u) { u.pairing = false; });
+            showPanel(Panel::None);
             if (!g_set.trayHint) {
                 g_set.trayHint = true;
                 g_set.save();
@@ -523,6 +542,10 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
     airplay::start();
     austausch::start();
     if (!g_test) update::start();
+    if (size_t p = args.find(L"--android "); p != std::wstring::npos) {   // --android SERIENNUMMER: sofort spiegeln
+        std::string s = narrow(args.substr(p + 10));
+        android::mirrorSerial(s.substr(0, s.find(' ')));
+    }
     SetTimer(g_hwnd, 1, 500, nullptr);
 
     MSG msg;
@@ -531,6 +554,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR cmd, int) {
         DispatchMessageW(&msg);
     }
     g_hwnd = nullptr;
+    android::stop();
     austausch::stop();
     airplay::stop();
     audio::shutdown();

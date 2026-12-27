@@ -29,7 +29,7 @@ progress{width:100%;height:8px;margin-top:12px;accent-color:var(--accent)}[hidde
 <section><h2>Vom PC holen</h2><p>Kopiere etwas auf dem PC mit Strg+C, auch Dateien oder Bilder.</p>
 <button id="h">Kopiertes vom PC holen</button><p id="v" role="status"></p><div id="e"></div></section>
 
-<section><h2>Direkt aus dem Teilen-Menü</h2>
+<section id="k"><h2>Direkt aus dem Teilen-Menü</h2>
 <p>Lege in der App „Kurzbefehle“ zwei Kurzbefehle an, dann brauchst du diese Seite nicht mehr.</p>
 <details><summary>„An PC“ anlegen</summary>
 <ol><li>Neuer Kurzbefehl, Aktion <b>Inhalte von URL abrufen</b> hinzufügen.</li>
@@ -45,6 +45,7 @@ progress{width:100%;height:8px;margin-top:12px;accent-color:var(--accent)}[hidde
 <p>Danach kannst du auf dem iPhone einfügen, was du auf dem PC kopiert hast.</p></details>
 <p style="margin:14px 0 0">Am schnellsten startest du sie über Einstellungen → Bedienungshilfen → Tippen → Auf Rückseite tippen.</p></section>
 <script>
+if(/Android/.test(navigator.userAgent))document.getElementById("k").hidden=true;
 const B="{{BASIS}}",A="{{ADRESSE}}",$=i=>document.getElementById(i);
 function copy(t){const x=document.createElement("textarea");x.value=t;x.readOnly=true;x.style.cssText="position:fixed;top:0;opacity:0";document.body.append(x);
  x.select();x.setSelectionRange(0,t.length);const ok=document.execCommand("copy");x.remove();return ok}
@@ -61,7 +62,7 @@ $("tb").onclick=async()=>{const t=$("t").value;if(!t){$("s").textContent="Gib zu
  $("s").textContent=await r.text();if(r.ok)$("t").value=""}catch{$("s").textContent="Der PC ist nicht erreichbar."}};
 $("h").onclick=async()=>{$("e").replaceChildren();$("v").textContent="";try{const j=await(await fetch(B+"/holen")).json();$("v").textContent=j.hinweis;
  if(j.text){const t=document.createElement("textarea"),b=document.createElement("button");t.value=j.text;t.readOnly=true;t.setAttribute("aria-label","Text vom PC");
- b.textContent="Auf dem iPhone kopieren";b.onclick=()=>{b.textContent=copy(j.text)?"Kopiert":"Bitte den Text oben selbst markieren"};$("e").append(t,b);$("v").textContent=""}
+ b.textContent="Kopieren";b.onclick=()=>{b.textContent=copy(j.text)?"Kopiert":"Bitte den Text oben selbst markieren"};$("e").append(t,b);$("v").textContent=""}
  for(const u of j.dateien||[]){const a=document.createElement("a");a.className="b z";a.href=u;a.textContent=decodeURIComponent(u.split("/").pop());a.style.marginTop="10px";$("e").append(a)}
  }catch{$("v").textContent="Der PC ist nicht erreichbar."}};
 for(const[i,p]of[["a1","/senden"],["a2","/kopie"]])$(i).onclick=e=>{e.target.textContent=copy(A+p)?"Kopiert":A+p};

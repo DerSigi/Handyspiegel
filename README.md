@@ -1,6 +1,6 @@
 # Handyspiegel
 
-AirPlay-Empfänger für Windows: spiegelt den Bildschirm von iPhone, iPad oder Mac mit Ton auf den PC. Auf dem iPhone muss nichts installiert werden.
+Spiegelt den Bildschirm von iPhone, iPad, Mac (AirPlay) und Android-Geräten mit Ton auf den Windows-PC. Auf dem Handy muss nichts installiert werden.
 
 ![Symbol](res/icon.png)
 
@@ -17,9 +17,20 @@ AirPlay-Empfänger für Windows: spiegelt den Bildschirm von iPhone, iPad oder M
 | Immer im Vordergrund | Strg+T |
 | Ton aus/an | M |
 
+## Android spiegeln
+
+App-Fenster → **Android**. Einmalig am Handy:
+
+1. Einstellungen → Über das Telefon → 7-mal auf „Build-Nummer“ tippen
+2. Entwickleroptionen → **Debugging über WLAN** einschalten → **Gerät über QR-Code koppeln** → Code in der App scannen (ab Android 11)
+
+Danach startet die Spiegelung von selbst. Später genügt: Debugging über WLAN einschalten, in der App auf **Android** und beim Handy auf **Spiegeln** klicken. Per Kabel geht es mit eingeschaltetem USB-Debugging genauso. Ton gibt es ab Android 11.
+
+Technisch nutzt die App `adb` und den Server von [scrcpy](https://github.com/Genymobile/scrcpy). Debugging am Handy ausschalten, wenn du es nicht brauchst: Gekoppelte PCs haben darüber weitreichenden Zugriff.
+
 ## Dateien und Zwischenablage
 
-App-Fenster → **iPhone koppeln**, QR-Code mit der iPhone-Kamera scannen. Auf der Seite, die sich öffnet:
+App-Fenster → **Dateien teilen**, QR-Code mit der Handykamera scannen (iPhone und Android). Auf der Seite, die sich öffnet:
 
 - Fotos, Videos, Dateien und Text direkt an den PC senden oder Kopiertes vom PC holen
 - Anleitung für zwei kleine Kurzbefehle: **An PC** (Teilen-Menü, ohne Auswahl die iPhone-Zwischenablage) und **Vom PC** (holt die PC-Zwischenablage aufs iPhone)
@@ -60,8 +71,8 @@ Ubuntu 24.04 mit `mingw-w64 nsis nasm ninja-build cmake autoconf automake libtoo
 
 Neue Version: `VERSION` ändern, committen, dann auf GitHub ein Release mit Tag `vX.Y.Z` anlegen (oder den Tag pushen). Der Workflow baut beide .exe-Dateien und hängt sie an, laufende Installationen aktualisieren sich.
 
-`tests/fake_iphone.py` simuliert ein iPhone mit vollständigem Handshake und verschlüsseltem Strom.
+`tests/fake_android.py` simuliert ein Android-Handy samt adb; der Workflow prüft die App zusätzlich gegen ein echtes Android im Emulator. `tests/fake_iphone.py` simuliert ein iPhone mit vollständigem Handshake und verschlüsseltem Strom.
 
 ## Lizenz
 
-GPL-3.0. Der AirPlay-Kern in `core/` stammt aus [UxPlay](https://github.com/FDH2/UxPlay) (dort gelten zusätzlich die Lizenzhinweise in den Dateien) und wurde für Windows angepasst: Zeitlimits der Videoverbindung, Auswahl des Netzwerkadapters, eigener mDNS-Hostname. Enthalten sind außerdem FFmpeg (LGPL-2.1+), OpenSSL (Apache-2.0) und libplist (LGPL-2.1+) sowie der QR-Code-Generator von Project Nayuki (MIT). Kein Produkt von Apple.
+GPL-3.0. Der AirPlay-Kern in `core/` stammt aus [UxPlay](https://github.com/FDH2/UxPlay) (dort gelten zusätzlich die Lizenzhinweise in den Dateien) und wurde für Windows angepasst: Zeitlimits der Videoverbindung, Auswahl des Netzwerkadapters, eigener mDNS-Hostname. Enthalten sind außerdem FFmpeg (LGPL-2.1+), OpenSSL (Apache-2.0) und libplist (LGPL-2.1+) sowie der QR-Code-Generator von Project Nayuki (MIT), adb (Android Open Source Project, Apache-2.0) und der scrcpy-Server von Genymobile (Apache-2.0). Kein Produkt von Apple.

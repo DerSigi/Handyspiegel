@@ -1,6 +1,7 @@
 // Videodekodierung (FFmpeg, D3D11VA auf der Grafikkarte) und Darstellung (Direct3D 11 + Direct2D).
 #include "app.h"
 #include "qrcodegen.hpp"
+#include "resource.h"
 #include <d2d1.h>
 #include <d3d11_1.h>
 #include <d3d10.h>
@@ -63,7 +64,7 @@ double g_decMs, g_decMax;
 uint64_t g_t0;
 
 std::mutex g_rectMutex;
-RECT g_optRect, g_updRect, g_pairRect;
+std::vector<std::pair<RECT, int>> g_hits;      // sichtbare Schaltflaechen
 
 double qpc() {
     static LARGE_INTEGER f = [] { LARGE_INTEGER x; QueryPerformanceFrequency(&x); return x; }();
@@ -289,7 +290,8 @@ void useCpu(const char *why) {
     g_set.hwDecode = false;
     g_set.save();
     airplay::disconnect();
-    toast("Bitte am iPhone noch einmal verbinden", 6000);
+    android::disconnect();
+    toast("Bitte noch einmal verbinden", 6000);
 }
 
 // ---------- Oberflaeche ----------
@@ -348,33 +350,56 @@ void drawPicture(float x, float y) {
     box(x + 28, y + 73, 16, 5, 2.5f, DARK);
 }
 
-// QR-Code zum Koppeln; der Code enthaelt den geheimen Schluessel dieses PCs
-void drawPairing(float W, float H) {
-    static std::string made;
-    static std::vector<std::vector<bool>> q;
-    std::string adr = austausch::address();
-    if (adr.empty()) { Txt("Der Dateiaustausch konnte nicht starten. Details stehen im Protokoll.", 17, 400, W - 64).draw(32, 90, TEXT); return; }
-    if (made != adr) {
-        qrcodegen::QrCode c = qrcodegen::QrCode::encodeText(adr.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
+// Zeichnet eine Schaltflaeche und merkt sich ihre Trefferflaeche
+float button(const std::string &t, float right, float y, int id, D2D1_COLOR_F back, D2D1_COLOR_F fore) {
+    Txt k(t, 14, 600, 400);
+    float w = k.w + 28, x = right - w;
+    box(x, y, w, 34, 8, back);
+    k.draw(x + 14, y + (34 - k.h) / 2, fore);
+    std::lock_guard<std::mutex> l(g_rectMutex);
+    g_hits.push_back({px(x, y, w, 34), id});
+    return x;
+}
+struct Qr {
+    std::string text;
+    std::vector<std::vector<bool>> q;
+    void set(const std::string &t) {
+        if (t == text) return;
+        qrcodegen::QrCode c = qrcodegen::QrCode::encodeText(t.c_str(), qrcodegen::QrCode::Ecc::MEDIUM);
         q.assign(c.getSize(), std::vector<bool>(c.getSize()));
         for (int y = 0; y < c.getSize(); y++) for (int x = 0; x < c.getSize(); x++) q[y][x] = c.getModule(x, y);
-        made = adr;
+        text = t;
     }
+    // groesste ganzzahlige Modulgroesse, die in "avail" passt
+    float size(float avail) { float k = GetDpiForWindow(g_wnd) / 96.0f; return std::max(2.0f, std::floor(avail * k / (q.size() + 8))) / k * (q.size() + 8); }
+    void draw(float qx, float qy, float size) {
+        float k = GetDpiForWindow(g_wnd) / 96.0f, m = size / (q.size() + 8);
+        int n = (int)q.size();
+        qx = std::round(qx * k) / k;
+        qy = std::round(qy * k) / k;
+        g_rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+        g_br->SetColor(D2D1::ColorF(1, 1, 1));
+        g_rt->FillRectangle(D2D1::RectF(qx, qy, qx + size, qy + size), g_br);
+        g_br->SetColor(D2D1::ColorF(0, 0, 0));
+        for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (q[y][x])
+            g_rt->FillRectangle(D2D1::RectF(qx + (x + 4) * m, qy + (y + 4) * m, qx + (x + 5) * m, qy + (y + 5) * m), g_br);
+        g_rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    }
+};
+
+// Kopplung fuer Dateien und Zwischenablage; der Code enthaelt den geheimen Schluessel dieses PCs
+void drawPairing(float W, float H) {
+    static Qr qr;
+    std::string adr = austausch::address();
+    if (adr.empty()) { Txt("Der Dateiaustausch konnte nicht starten. Details stehen im Protokoll.", 17, 400, W - 64).draw(32, 90, TEXT); return; }
+    qr.set(adr);
     bool wide = W >= 720;
-    float k = GetDpiForWindow(g_wnd) / 96.0f, avail = wide ? std::min(H - 130, W * 0.42f) : std::min(W - 64, H - 300);
-    int n = (int)q.size();
-    float m = std::max(2.0f, std::floor(avail * k / (n + 8))) / k, size = m * (n + 8);   // ganze Pixel je Modul
-    float qx = std::round((wide ? W - size - 56 : (W - size) / 2) * k) / k, qy = std::round((wide ? (H - size) / 2 + 20 : 70) * k) / k;
-    g_rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
-    g_br->SetColor(D2D1::ColorF(1, 1, 1));
-    g_rt->FillRectangle(D2D1::RectF(qx, qy, qx + size, qy + size), g_br);
-    g_br->SetColor(D2D1::ColorF(0, 0, 0));
-    for (int y = 0; y < n; y++) for (int x = 0; x < n; x++) if (q[y][x])
-        g_rt->FillRectangle(D2D1::RectF(qx + (x + 4) * m, qy + (y + 4) * m, qx + (x + 5) * m, qy + (y + 5) * m), g_br);
-    g_rt->SetAntialiasMode(D2D1_ANTIALIAS_MODE_PER_PRIMITIVE);
+    float size = qr.size(wide ? std::min(H - 130, W * 0.42f) : std::min(W - 64, H - 300));
+    float qx = wide ? W - size - 56 : (W - size) / 2, qy = wide ? (H - size) / 2 + 20 : 70;
+    qr.draw(qx, qy, size);
     float tx = wide ? 64.0f : 32.0f, tw = wide ? qx - tx - 48 : W - 64;
     Txt h("Dateien und Zwischenablage teilen", wide ? 28 : 21, 700, tw);
-    Txt t("Scanne den Code mit der iPhone-Kamera. Auf der Seite kannst du sofort senden und empfangen. Dort steht auch, wie du das Teilen-Menü einrichtest.", 16, 400, tw);
+    Txt t("Scanne den Code mit der Handykamera. Auf der Seite kannst du sofort senden und empfangen. Dort steht auch, wie du beim iPhone das Teilen-Menü einrichtest.", 16, 400, tw);
     Txt w("Zeig den Code niemandem: Wer ihn hat, kann in deinem Netz auf die Zwischenablage des PCs zugreifen.", 13, 400, tw);
     float y = wide ? std::max(80.0f, (H - h.h - t.h - w.h - 34) / 2) : qy + size + 16;
     h.draw(tx, y, TEXT);
@@ -382,26 +407,66 @@ void drawPairing(float W, float H) {
     w.draw(tx, y + t.h + 20, MUTED);
 }
 
+// Android: gefundene Geraete, darunter Anleitung und QR-Code fuer ein neues Handy
+void drawAndroid(const UiState &u, float W, float H) {
+    static Qr qr;
+    qr.set(android::qr());
+    bool wide = W >= 720;
+    float tx = wide ? 64.0f : 24.0f, size = qr.size(wide ? std::min(H - 150, W * 0.34f) : std::min(W - 120, H * 0.36f));
+    float qx = wide ? W - size - 56 : (W - size) / 2, tw = wide ? qx - tx - 48 : W - 2 * tx;
+    float y = wide ? 78.0f : 66.0f;
+    Txt h("Android-Handy spiegeln", wide ? 28 : 21, 700, tw);
+    h.draw(tx, y, TEXT);
+    y += h.h + 14;
+    int i = 0;
+    for (auto &d : u.android) {
+        if (i == 4) break;
+        box(tx, y, tw, 54, 10, PANEL);
+        bool ok = d.state == "device";
+        Txt n(d.name, 16, 600, tw - 150), s(ok ? d.wifi ? "Verbunden über WLAN" : "Verbunden per Kabel" : d.state == "unauthorized" ? "Bestätige „USB-Debugging zulassen“ auf dem Handy" : "Gerade nicht erreichbar", 13, 400, tw - (ok ? 150 : 28));
+        float yy = y + (54 - n.h - s.h) / 2;
+        n.draw(tx + 14, yy, TEXT);
+        s.draw(tx + 14, yy + n.h, MUTED);
+        if (ok) button("Spiegeln", tx + tw - 10, y + 10, IDM_DEVICE + i, ACCENT, DARK);
+        y += 62;
+        i++;
+    }
+    if (!u.androidStatus.empty() && (u.android.empty() || u.androidStatus != "Suche läuft …")) {
+        Txt s(u.androidStatus, 14, 600, tw);
+        s.draw(tx, y, ACCENT);
+        y += s.h + 12;
+    }
+    if (!wide) { qr.draw(qx, y, size); y += size + 14; }
+    else qr.draw(qx, (H - size) / 2 + 20, size);
+    static const char *STEPS[] = {"Entwickleroptionen einmalig freischalten: Einstellungen → Über das Telefon → 7-mal auf „Build-Nummer“ tippen",
+                                  "Einstellungen → System → Entwickleroptionen → „Debugging über WLAN“ einschalten und öffnen",
+                                  "„Gerät über QR-Code koppeln“ antippen und diesen Code scannen"};
+    Txt nh(u.android.empty() ? "Neues Handy einrichten" : "Weiteres Handy einrichten", 16, 600, tw);
+    if (y + nh.h > H - 20) return;
+    nh.draw(tx, y, TEXT);
+    y += nh.h + 10;
+    for (int k = 0; k < 3; k++) {
+        Txt t(STEPS[k], 14, 400, tw - 36);
+        if (y + t.h > H - 14) return;
+        box(tx, y - 1, 24, 24, 12, k == 2 ? ACCENT : PANEL);
+        Txt n(std::to_string(k + 1), 13, 700, 24, true);
+        n.draw(tx, y - 1 + (24 - n.h) / 2, k == 2 ? DARK : TEXT);
+        t.draw(tx + 36, y, TEXT);
+        y += std::max(24.0f, t.h) + 10;
+    }
+    Txt c("WLAN-Kopplung geht ab Android 11. Per Kabel: in den Entwickleroptionen „USB-Debugging“ einschalten und das Handy anstecken.", 13, 400, tw);
+    if (y + c.h + 4 < H - 10) c.draw(tx, y + 4, MUTED);
+}
+
 void drawIdle(const UiState &u, float W, float H) {
     g_rt->Clear(BG);
     bool wide = W >= 860 && H >= 380;
     float left = wide ? 64.0f : 32.0f, tw = wide ? std::min(440.0f, W - 330 - left - 90) : W - 2 * left;
-    // Optionen
-    {
-        Txt t("Optionen", 14, 600, 200);
-        float bw = t.w + 28, bx = W - bw - 20, by = 18;
-        box(bx, by, bw, 34, 8, PANEL);
-        t.draw(bx + 14, by + (34 - t.h) / 2, TEXT);
-        std::lock_guard<std::mutex> l(g_rectMutex);
-        g_optRect = px(bx, by, bw, 34);
-        g_updRect = g_pairRect = {};
-        if (g_set.share && u.pin.empty()) {
-            Txt k(u.pairing ? "Zurück" : "iPhone koppeln", 14, 600, 240);
-            float kw = k.w + 28, kx = bx - kw - 10;
-            box(kx, by, kw, 34, 8, PANEL);
-            k.draw(kx + 14, by + (34 - k.h) / 2, TEXT);
-            g_pairRect = px(kx, by, kw, 34);
-        }
+    { std::lock_guard<std::mutex> l(g_rectMutex); g_hits.clear(); }
+    float bx = button("Optionen", W - 20, 18, IDM_OPTIONS, PANEL, TEXT);
+    if (u.pin.empty()) {
+        if (g_set.share && u.panel != Panel::Android) bx = button(u.panel == Panel::Share ? "Zurück" : "Dateien teilen", bx - 10, 18, IDM_PAIR, PANEL, TEXT);
+        if (u.panel != Panel::Share) button(u.panel == Panel::Android ? "Zurück" : "Android", bx - 10, 18, IDM_ANDROID, PANEL, TEXT);
     }
     if (!u.updateReady.empty()) {
         Txt t("Version " + u.updateReady + " ist bereit – jetzt neu starten", 14, 600, W - 68);
@@ -409,7 +474,7 @@ void drawIdle(const UiState &u, float W, float H) {
         box(20, uy, t.w + 28, 34, 8, ACCENT);
         t.draw(34, uy + (34 - t.h) / 2, DARK);
         std::lock_guard<std::mutex> l(g_rectMutex);
-        g_updRect = px(20, uy, t.w + 28, 34);
+        g_hits.push_back({px(20, uy, t.w + 28, 34), IDM_RESTART});
     }
     if (!u.pin.empty()) {
         Txt a("Code auf dem iPhone eingeben", 20, 600, W - 40, true), b(u.pin, 96, 700, W - 40, true);
@@ -418,7 +483,8 @@ void drawIdle(const UiState &u, float W, float H) {
         b.draw(20, y + a.h + 8, ACCENT);
         return;
     }
-    if (u.pairing && g_set.share) { drawPairing(W, H); return; }
+    if (u.panel == Panel::Share && g_set.share) { drawPairing(W, H); return; }
+    if (u.panel == Panel::Android) { drawAndroid(u, W, H); return; }
     std::string head, sub;
     std::vector<std::string> steps;
     switch (u.phase) {
@@ -428,7 +494,7 @@ void drawIdle(const UiState &u, float W, float H) {
         steps = {"Öffne auf dem iPhone das Kontrollzentrum", "Tippe auf „Bildschirmsynchronisierung“", "Wähle „" + g_set.name + "“"};
         break;
     case Phase::Connecting:
-    case Phase::Mirroring: head = u.client.empty() ? "iPhone verbindet sich …" : u.client + " verbindet sich …"; break;
+    case Phase::Mirroring: head = u.client.empty() ? "Handy verbindet sich …" : u.client + " verbindet sich …"; break;
     case Phase::Audio: head = "Ton läuft"; sub = u.client.empty() ? "" : "Wiedergabe von " + u.client; break;
     case Phase::Error: head = "AirPlay ist nicht bereit"; sub = u.error; break;
     }
@@ -505,7 +571,7 @@ void render() {
 
     std::string pill;
     if (nowMs() < u.toastUntil) pill = u.toast;
-    else if (showVideo && u.paused) pill = "Das iPhone hat die Übertragung angehalten";
+    else if (showVideo && u.paused) pill = "Das Handy hat die Übertragung angehalten";
     if (g_rt && g_br && g_dw && (!showVideo || !pill.empty())) {
         g_ctx->Flush();
         float k = GetDpiForWindow(g_wnd) / 96.0f;
@@ -516,12 +582,13 @@ void render() {
     }
     if (showVideo) {
         std::lock_guard<std::mutex> l(g_rectMutex);
-        g_optRect = g_updRect = g_pairRect = {};
+        g_hits.clear();
     }
     HRESULT hr = g_swap->Present(1, 0);
     if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_RESET) {
         logf("Grafiktreiber wurde neu gestartet (0x%08lx)", (unsigned long)hr);
         airplay::restart();
+        android::disconnect();
         {   // Decoder haengt am alten Geraet und muss vorher weg
             std::lock_guard<std::mutex> d(g_decMutex);
             avcodec_free_context(&g_dec);
@@ -600,9 +667,11 @@ void stop() {
 }
 void resized() { g_resize = true; redraw(); }
 void redraw() { if (g_wake) SetEvent(g_wake); }
-RECT optionsRect() { std::lock_guard<std::mutex> l(g_rectMutex); return g_optRect; }
-RECT pairRect() { std::lock_guard<std::mutex> l(g_rectMutex); return g_pairRect; }
-RECT updateRect() { std::lock_guard<std::mutex> l(g_rectMutex); return g_updRect; }
+int hit(POINT p, RECT *r) {
+    std::lock_guard<std::mutex> l(g_rectMutex);
+    for (auto &h : g_hits) if (PtInRect(&h.first, p)) { if (r) *r = h.first; return h.second; }
+    return 0;
+}
 
 bool openDecoder(bool hevc) {
     ID3D11Device *dev = nullptr;

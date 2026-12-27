@@ -12,10 +12,10 @@ target_compile_definitions(airplay PUBLIC NOHOLD LIBPLIST_STATIC PLIST_210 PLIST
   PRIVATE STANDALONE __STDC_CONSTANT_MACROS __STDC_LIMIT_MACROS TARGET_POSIX _LARGEFILE64_SOURCE _FILE_OFFSET_BITS=64 __USE_MINGW_ANSI_STDIO=1)
 target_compile_options(airplay PRIVATE -O2 -w)
 
-add_executable(Handyspiegel WIN32 src/main.cpp src/util.cpp src/video.cpp src/audio.cpp src/airplay.cpp src/firewall.cpp src/update.cpp src/austausch.cpp src/qrcodegen.cpp res/app.rc)
+add_executable(Handyspiegel WIN32 src/main.cpp src/util.cpp src/video.cpp src/audio.cpp src/airplay.cpp src/firewall.cpp src/update.cpp src/austausch.cpp src/android.cpp src/qrcodegen.cpp res/app.rc)
 set_source_files_properties(res/app.rc PROPERTIES OBJECT_DEPENDS "${CMAKE_SOURCE_DIR}/res/seite.html")
 string(REPLACE "." "," VC "${APP_VERSION}")
-set_source_files_properties(res/app.rc PROPERTIES COMPILE_OPTIONS "-DVER_COMMA=${VC},0;-DVER_STR=\\\"${APP_VERSION}\\\"")
+set_source_files_properties(res/app.rc PROPERTIES COMPILE_OPTIONS "-I${DEPS}/android;-DVER_COMMA=${VC},0;-DVER_STR=\\\"${APP_VERSION}\\\"")
 target_compile_definitions(Handyspiegel PRIVATE UNICODE _UNICODE _WIN32_WINNT=0x0A00 WINVER=0x0A00 NTDDI_VERSION=0x0A000006
   APP_VERSION="${APP_VERSION}" APP_VERSION_W=L"${APP_VERSION}")
 target_compile_options(Handyspiegel PRIVATE -O2 -Wall -Wno-unknown-pragmas)

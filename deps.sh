@@ -1,5 +1,5 @@
 #!/bin/bash
-# Baut FFmpeg (nur H.264/HEVC/AAC/ALAC), OpenSSL (libcrypto) und libplist statisch fuer Windows x64.
+# Laedt adb und den scrcpy-Server und baut FFmpeg (nur H.264/HEVC/AAC/ALAC), OpenSSL (libcrypto) und libplist statisch fuer Windows x64.
 # Aufruf: ./deps.sh ZIELORDNER    (Ubuntu 24.04, Paket mingw-w64)
 set -euo pipefail
 P=$(realpath -m "$1"); H=x86_64-w64-mingw32; W=$(mktemp -d); mkdir -p "$P/lib/pkgconfig"; cd "$W"
@@ -18,4 +18,9 @@ git clone -q -b 2.7.0 https://github.com/libimobiledevice/libplist.git libplist
 (cd openssl; ./Configure mingw64 --cross-compile-prefix=$H- CC=gcc-posix --prefix="$P" --libdir=lib no-shared no-tests no-apps no-docs \
    no-engine no-dso no-module no-legacy no-dtls no-ssl3 no-comp
  make -j"$(nproc)" build_libs; make install_dev)
+# Android: adb und der scrcpy-Server aus dem offiziellen Release (Version auch in src/android.cpp)
+mkdir -p "$P/android"
+curl -fsSL -o scrcpy.zip https://github.com/Genymobile/scrcpy/releases/download/v5.2/scrcpy-win64-v5.2.zip
+echo "f5f70ed1f7fa09577f1b6d79743623bfd52f325c5e4d3c37eec6771d8234e0fa  scrcpy.zip" | sha256sum -c -
+unzip -qoj scrcpy.zip '*/adb.exe' '*/AdbWinApi.dll' '*/AdbWinUsbApi.dll' '*/scrcpy-server' -d "$P/android"
 rm -rf "$W"

@@ -92,6 +92,7 @@ void Settings::load() {
     flag("infobereich_hinweis", trayHint);
     flag("austausch", share);
     str("austausch_schluessel", shareKey);
+    str("android_gekoppelt", androidKnown);
     if (kv.count("austausch_port")) sharePort = atoi(kv["austausch_port"].c_str());
     flag("firewall_gefragt", firewallAsked);
 
@@ -119,10 +120,10 @@ void Settings::save() const {
     if (!f) return;
     fprintf(f, "name=%s\nkennung=%s\nupdate_versucht=%s\nqualitaet=%d\nvordergrund=%d\nstumm=%d\n"
                "infobereich=%d\npin=%d\nauto_update=%d\nhardware_dekodierung=%d\nfirewall_gefragt=%d\n"
-               "hintergrund=%d\ninfobereich_hinweis=%d\naustausch=%d\naustausch_schluessel=%s\naustausch_port=%d\n",
+               "hintergrund=%d\ninfobereich_hinweis=%d\naustausch=%d\naustausch_schluessel=%s\naustausch_port=%d\nandroid_gekoppelt=%s\n",
             name.c_str(), mac.c_str(), updateTried.c_str(), quality, topmost, muted, tray,
             requirePin, autoUpdate, hwDecode, firewallAsked,
-            background, trayHint, share, shareKey.c_str(), sharePort);
+            background, trayHint, share, shareKey.c_str(), sharePort, androidKnown.c_str());
     fclose(f);
     MoveFileExW(tmp.c_str(), iniPath().c_str(), MOVEFILE_REPLACE_EXISTING);
 }

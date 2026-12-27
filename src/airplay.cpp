@@ -32,11 +32,18 @@ void post(bool &flag) {
     { std::lock_guard<std::mutex> l(g_m); flag = true; }
     g_cv.notify_one();
 }
+Phase g_base = Phase::Starting;                // Zustand ohne Verbindung: Starting, Idle oder Error
+void base(Phase p) {
+    g_base = p;
+    if (!android::active()) uiChange([&](UiState &u) { u.phase = p; });
+}
 void goIdle() {
     g_videoOn = false;
+    if (android::active()) return;             // Bild und Ton gehoeren gerade dem Android-Geraet
+    audio::stop();
     video::closeStream();
     uiChange([](UiState &u) {
-        if (u.phase != Phase::Error) u.phase = Phase::Idle;
+        u.phase = g_base;
         u.client.clear();              // ein angezeigter Code bleibt stehen, bis er ablaeuft
         u.paused = false;
     });
@@ -48,7 +55,6 @@ void cbConnDestroy(void *) {
     if (--g_conns <= 0) {
         g_conns = 0;
         g_lastFeedback = 0;
-        audio::stop();
         goIdle();
     }
 }
@@ -61,14 +67,16 @@ void cbConnReset(void *, int reason) {
 void cbVideoReset(void *, reset_type_t type) {
     logf("Video-Reset, Typ %d", (int)type);
     g_videoOn = false;
+    if (android::active()) return;
     video::closeStream();
     if (type == RESET_TYPE_NOHOLD) return;    // neues Geraet uebernimmt
-    uiChange([](UiState &u) { u.phase = Phase::Idle; u.paused = false; });
+    uiChange([](UiState &u) { u.phase = g_base; u.paused = false; });
     post(g_drop);
 }
 int cbVideoSize(void *, video_codec_t codec, unsigned short ws, unsigned short hs, unsigned short,
                 unsigned short, unsigned short w, unsigned short h) {
     logf("Videostrom: %s, Quelle %ux%u, Bild %ux%u", codec == VIDEO_CODEC_H265 ? "HEVC" : "H.264", ws, hs, w, h);
+    if (android::active()) return -1;
     if (!g_videoOn.exchange(true)) {
         if (!video::openDecoder(codec == VIDEO_CODEC_H265)) return -1;
         uiChange([](UiState &u) { u.phase = Phase::Mirroring; u.pin.clear(); u.paused = false; });
@@ -76,15 +84,16 @@ int cbVideoSize(void *, video_codec_t codec, unsigned short ws, unsigned short h
     return 0;
 }
 void cbVideo(void *, raop_ntp_t *, video_decode_struct *d) {
-    if (d->data_len > 4 && d->data[0] == 0) video::push(d->data, d->data_len);
+    if (g_videoOn && d->data_len > 4 && d->data[0] == 0) video::push(d->data, d->data_len);
 }
 void cbVideoPause(void *) { uiChange([](UiState &u) { u.paused = true; }); }
 void cbVideoResume(void *) { uiChange([](UiState &u) { u.paused = false; }); }
 void cbVideoFlush(void *) {}
-void cbAudio(void *, raop_ntp_t *, audio_decode_struct *d) { audio::push(d->data, d->data_len); }
-void cbAudioFlush(void *) { audio::flush(); }
+void cbAudio(void *, raop_ntp_t *, audio_decode_struct *d) { if (!android::active()) audio::push(d->data, d->data_len); }
+void cbAudioFlush(void *) { if (!android::active()) audio::flush(); }
 void cbAudioFormat(void *, unsigned char *ct, unsigned short *spf, bool *screen, bool *, uint64_t *) {
     logf("Tonstrom: Typ %d, %d Samples/Paket", *ct, *spf);
+    if (android::active()) return;
     audio::open(*ct);
     if (!g_videoOn && !*screen)
         uiChange([](UiState &u) { if (u.phase != Phase::Mirroring) u.phase = Phase::Audio; u.pin.clear(); });
@@ -95,10 +104,12 @@ void cbRequest(void *, char *, char *model, char *name, bool *admit) {
     logf("Verbindung von \"%s\" (%s)", name ? name : "?", model ? model : "?");
     *admit = true;
     std::string n = name ? name : "iPhone";
+    if (android::active()) { android::disconnect(); android::waitIdle(3000); }   // das zuletzt gewaehlte Geraet gewinnt
     g_lastFeedback = nowMs();
     uiChange([&](UiState &u) {
         u.client = n;
         u.pin.clear();
+        u.panel = Panel::None;
         if (u.phase != Phase::Mirroring) u.phase = Phase::Connecting;
     });
 }
@@ -159,7 +170,8 @@ void serverStop() {
 void fail(const std::string &msg) {
     logf("Fehler: %s", msg.c_str());
     serverStop();
-    uiChange([&](UiState &u) { u.phase = Phase::Error; u.error = msg; });
+    uiChange([&](UiState &u) { u.error = msg; });
+    base(Phase::Error);
 }
 
 void serverStart() {
@@ -226,7 +238,8 @@ void serverStart() {
     snprintf(ip, sizeof ip, "%u.%u.%u.%u", g_ip & 255, (g_ip >> 8) & 255, (g_ip >> 16) & 255, g_ip >> 24);
     logf("Bereit als \"%s\" auf %s, Port %u, Qualität %d, PIN %d", g_set.name.c_str(), ip, port, g_set.quality, g_set.requirePin);
     std::string s = ip;
-    uiChange([&](UiState &u) { u.phase = Phase::Idle; u.ip = s; u.error.clear(); });
+    uiChange([&](UiState &u) { u.ip = s; u.error.clear(); });
+    base(Phase::Idle);
 }
 
 void loop() {
@@ -258,7 +271,6 @@ void loop() {
         }
         if (restart) {
             serverStop();
-            audio::stop();
             goIdle();
             uiChange([](UiState &u) { u.pin.clear(); });
             serverStart();
@@ -267,7 +279,6 @@ void loop() {
             raop_stop_httpd(g_raop);
             g_conns = 0;
             g_lastFeedback = 0;
-            audio::stop();
             goIdle();
             if (raop_start_httpd(g_raop, &port) < 0) { serverStop(); serverStart(); }
             else raop_set_port(g_raop, port);
@@ -289,6 +300,7 @@ void stop() {
     post(g_quit);
     g_thread.join();
 }
+void showState() { goIdle(); }
 void restart() { post(g_restart); }
 void disconnect() { post(g_resetHttpd); }
 void forgetDevices() {

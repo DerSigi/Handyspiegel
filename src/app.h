@@ -40,6 +40,7 @@ struct Settings {
     bool share = true;                        // Dateien und Zwischenablage
     std::string shareKey;                     // geheimer Teil der Adresse
     int sharePort = 0;
+    std::string androidKnown;                 // gekoppelte Android-Geraete, mit ; getrennt
     bool requirePin = false;
     bool autoUpdate = true;
     bool hwDecode = true;
@@ -53,6 +54,11 @@ void setAutostart(bool on);
 
 // ---- Zustand fuer die Oberflaeche (main.cpp) ----
 enum class Phase { Starting, Idle, Connecting, Mirroring, Audio, Error };
+enum class Panel { None, Share, Android };
+struct AndroidDevice {
+    std::string serial, name, state;          // state: device, unauthorized, offline
+    bool wifi = false;
+};
 struct UiState {
     Phase phase = Phase::Starting;
     std::string client;                       // z. B. "Kais iPhone"
@@ -61,7 +67,9 @@ struct UiState {
     std::string error;
     std::string updateReady;                  // Version, die nach Neustart aktiv ist
     bool paused = false;
-    bool pairing = false;                     // QR-Code zum Koppeln zeigen
+    Panel panel = Panel::None;                // Seite mit QR-Code statt der Startansicht
+    std::vector<AndroidDevice> android;
+    std::string androidStatus;
     std::string toast;
     uint64_t toastUntil = 0;
 };
@@ -96,15 +104,15 @@ void redraw();
 bool openDecoder(bool hevc);
 void push(const uint8_t *data, int len);
 void closeStream();
-RECT optionsRect();                           // Trefferflaeche des Optionen-Knopfs (Pixel)
-RECT updateRect();
-RECT pairRect();
+int hit(POINT p, RECT *r = nullptr);         // Befehl der Schaltflaeche unter dem Punkt (Pixel) oder 0
 }
 
 // ---- Audio (audio.cpp) ----
 namespace audio {
 void open(int ct);
 void push(const uint8_t *data, int len);
+void openPcm(int rate);                       // unkomprimierter Ton (Android)
+void pushPcm(const int16_t *stereo, int frames);
 void flush();
 void stop();
 void shutdown();
@@ -119,6 +127,20 @@ void stop();
 void restart();                               // nach geaenderten Einstellungen
 void disconnect();
 void forgetDevices();
+void showState();                             // eigenen Zustand anzeigen, wenn Android fertig ist
+}
+
+// ---- Android (android.cpp) ----
+namespace android {
+void panel(bool open);                        // Suche und Kopplung, solange die Seite offen ist
+void mirror(const AndroidDevice &dev);
+void mirrorSerial(const std::string &serial);
+void disconnect();
+bool waitIdle(int ms);
+bool active();
+void newCode();
+std::string qr();
+void stop();
 }
 
 // ---- Dateien und Zwischenablage (austausch.cpp) ----

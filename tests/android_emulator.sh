@@ -10,7 +10,7 @@ LOG="$WINEPREFIX/drive_c/users/$USER/AppData/Roaming/Handyspiegel/protokoll.txt"
 for i in $(seq 60); do grep -q "Bildgr" "$LOG" 2>/dev/null && break; sleep 1; done
 fail=0
 vergleich() {
-  sleep 8; $ADB exec-out screencap -p > soll.png; import -window root voll.png
+  sleep 8; $ADB exec-out screencap -p > roh.png; convert roh.png -bordercolor black -fuzz 1% -trim +repage soll.png; import -window root voll.png
   convert voll.png -bordercolor black -crop 1600x930+0+70 +repage -fuzz 1% -trim +repage ist.png
   G=$(identify -format '%wx%h' ist.png); convert soll.png -resize "$G!" soll2.png
   R=$(compare -metric RMSE ist.png soll2.png null: 2>&1 | sed 's/.*(\(.*\))/\1/'); echo "$1: Bild $G, Android $(identify -format '%wx%h' soll.png), Abweichung $R"

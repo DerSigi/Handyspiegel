@@ -461,11 +461,11 @@ std::string run(const AndroidDevice &dev) {
                 if (!readN(v, b.data() + off, n)) break;
                 if (config) { cfg = b; continue; }        // Parameter gehoeren vor das naechste Bild
                 cfg.clear();
-                video::push(b.data(), (int)b.size());
-                if (!shown) {
+                if (!shown) {              // vor dem ersten Bild, sonst verpasst das Fenster dessen Groesse
                     shown = true;
                     uiChange([&](UiState &u) { u.phase = Phase::Mirroring; u.client = name.empty() ? dev.name : name; u.paused = false; u.panel = Panel::None; });
                 }
+                video::push(b.data(), (int)b.size());
             }
         }
     }

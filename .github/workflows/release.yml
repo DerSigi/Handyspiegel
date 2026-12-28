@@ -49,12 +49,13 @@ jobs:
       - name: Android im Emulator starten
         run: |
           set +o pipefail
+          export ANDROID_AVD_HOME=$HOME/.android/avd; mkdir -p $ANDROID_AVD_HOME
           S=$ANDROID_HOME/cmdline-tools/latest/bin; IMG="system-images;android-34;google_apis;x86_64"
           yes | $S/sdkmanager --licenses >/dev/null; $S/sdkmanager --install emulator platform-tools "$IMG" >/dev/null
-          echo no | $S/avdmanager create avd -n test -k "$IMG" -d pixel_6 --force
-          nohup $ANDROID_HOME/emulator/emulator -avd test -no-window -no-boot-anim -gpu swiftshader_indirect -no-snapshot >/tmp/emu.log 2>&1 &
+          echo no | $S/avdmanager create avd -n test -k "$IMG" -d pixel_6 --force; ls $ANDROID_AVD_HOME; df -h / | tail -1; ls -l /dev/kvm
+          nohup $ANDROID_HOME/emulator/emulator -avd test -no-window -no-boot-anim -gpu swiftshader_indirect -no-snapshot -no-metrics -memory 3072 -partition-size 4096 >/tmp/emu.log 2>&1 &
           ADB=$ANDROID_HOME/platform-tools/adb
-          timeout 400 $ADB wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done'
+          timeout 400 $ADB wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 2; done' || { tail -40 /tmp/emu.log; exit 1; }
           $ADB shell settings put global window_animation_scale 0; $ADB devices -l
       - name: Spiegeln und vergleichen
         run: bash tests/android_emulator.sh dist/Handyspiegel.exe
